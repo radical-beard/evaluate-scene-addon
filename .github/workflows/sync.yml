@@ -1,0 +1,45 @@
+name: Sync addon from evaluate
+
+# Mirrors dev/addons/evaluate_scene from the public main repo into this repo's
+# root addons/, so the Asset Library installs it cleanly. No secrets: the main
+# repo is public, so the default token can clone it; pushes go to THIS repo.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 6 * * *'
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Pull the addon from radical-beard/evaluate
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/radical-beard/evaluate.git upstream
+          rm -rf addons/evaluate_scene
+          mkdir -p addons
+          cp -r upstream/dev/addons/evaluate_scene addons/evaluate_scene
+          find addons/evaluate_scene -name '*.uid' -delete
+          version="$(grep -m1 '<Version>' upstream/Directory.Build.props | sed -E 's/.*<Version>(.*)<\/Version>.*/\1/')"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          rm -rf upstream
+
+      - name: Commit + tag if the addon changed
+        run: |
+          set -euo pipefail
+          git config user.name  "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          if [ -n "$(git status --porcelain)" ]; then
+            git add -A
+            git commit -m "Sync evaluate_scene addon from evaluate@${VERSION}"
+            git push
+          fi
+          if ! git rev-parse "v${VERSION}" >/dev/null 2>&1; then
+            git tag "v${VERSION}"
+            git push origin "v${VERSION}"
+          fi
